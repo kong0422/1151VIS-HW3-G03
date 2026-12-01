@@ -1,0 +1,391 @@
+import csv
+import datetime
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+from typing import Dict, List, Optional, Set
+from playwright.sync_api import sync_playwright
+
+INPUT_CSV = "papers-template.csv"
+OUTPUT_CSV = "papers-output.csv"
+PROFILE_DIR = "./chrome_profile"
+DEBUG_PORT = 9222
+SKIP_COMPLETED_KEYWORDS = True  # True：自動跳過 papers-output.csv 中已抓完的關鍵字
+
+TARGET_SITE = {
+    "name": "聯合新聞網",
+    "site": "udn.com",
+}
+TARGET_YEAR = 2026
+TARGET_MONTHS = set(range(1, 12))  # 1 ~ 11 月
+
+
+def parse_udn_date(
+    time_text: str, datetime_attr: str, card_text: str, now: datetime.datetime
+) -> Optional[datetime.date]:
+    """從 UDN 卡片的 .story-list__time、<time> 標籤或卡片文字解析發布日期"""
+    # 1. 優先解析標準日期格式（例如 2026-05-12 14:30 或 2026/05/12）
+    for source in (time_text or "", datetime_attr or "", card_text or ""):
+        m = re.search(r"(20\d{2})[-/\.年](\d{1,2})[-/\.月](\d{1,2})", source)
+        if m:
+            try:
+                return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            except ValueError:
+                pass
+
+    # 2. 處理近期新聞可能顯示的相對時間（例如「3小時前」、「2天前」）
+    text = f"{time_text} {card_text}"
+    if "剛剛" in text or "分鐘前" in text or "小時前" in text:
+        return now.date()
+    if "昨天" in text:
+        return (now - datetime.timedelta(days=1)).date()
+    m_days = re.search(r"(\d+)\s*天前", text)
+    if m_days:
+        return (now - datetime.timedelta(days=int(m_days.group(1)))).date()
+
+    return None
+
+
+def fetch_date_from_article_meta(context, article_url: str) -> Optional[datetime.date]:
+    """若列表卡片未顯示日期，透過內頁 meta 標籤補抓發布日期"""
+    try:
+        resp = context.request.get(article_url, timeout=15000)
+        if not resp.ok:
+            return None
+        html = resp.text()
+        m = re.search(
+            r'(?:article:published_time|datePublished|pubdate)["\']?\s*[:=]\s*["\'](20\d{2}-\d{2}-\d{2})',
+            html,
+            re.IGNORECASE,
+        )
+        if m:
+            parts = m.group(1).split("-")
+            return datetime.date(int(parts[0]), int(parts[1]), int(parts[2]))
+    except Exception:
+        pass
+    return None
+
+
+def extract_udn_cards(page) -> List[Dict[str, str]]:
+    """從聯合新聞網搜尋結果主區塊擷取新聞卡片（排除側邊欄與熱門排行）"""
+    return page.evaluate("""() => {
+        const mainContainer =
+            document.querySelector('.search-list') ||
+            document.querySelector('.story-list__holder') ||
+            document.querySelector('main') ||
+            document.body;
+
+        const cards = Array.from(mainContainer.querySelectorAll('.story-list__news'));
+        const seenIds = new Set();
+        const items = [];
+
+        function normalizeUrl(rawHref) {
+            if (!rawHref) return '';
+            // 剝除 ?from=... 追蹤參數與 # 錨點，避免同一篇新聞重複計算
+            const clean = rawHref.split('#')[0].split('?')[0].trim();
+            if (clean.startsWith('http')) return clean;
+            return 'https://udn.com' + (clean.startsWith('/') ? '' : '/') + clean;
+        }
+
+        function isUdnUrl(fullUrl) {
+            try {
+                const host = new URL(fullUrl).hostname.toLowerCase();
+                return host === 'udn.com' || host.endsWith('.udn.com');
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function extractArticleId(fullUrl) {
+            // UDN 文章網址通常包含 /story/{頻道ID}/{文章ID}
+            const m = fullUrl.match(/\\/story\\/\\d+\\/(\\d+)/);
+            return m ? m[1] : fullUrl;
+        }
+
+        // 1. 優先從標準搜尋結果卡片 (.story-list__news) 擷取
+        if (cards.length > 0) {
+            for (const card of cards) {
+                if (card.closest('aside, .sidebar, [class*="hot"], [class*="rank"], [class*="recommend"]')) continue;
+
+                const linkEl = card.querySelector('.story-list__text h2 a[href], h2 a[href], h3 a[href], a[href*="/story/"]');
+                if (!linkEl) continue;
+
+                const fullUrl = normalizeUrl(linkEl.getAttribute('href'));
+                if (!isUdnUrl(fullUrl)) continue;
+
+                const articleId = extractArticleId(fullUrl);
+                if (seenIds.has(articleId)) continue;
+
+                const title = (linkEl.innerText || '').trim();
+                if (!title) continue;
+                seenIds.add(articleId);
+
+                const timeEl = card.querySelector('time.story-list__time, .story-list__time, time, .date');
+                items.push({
+                    id: articleId,
+                    url: fullUrl,
+                    title: title,
+                    datetimeAttr: timeEl ? (timeEl.getAttribute('datetime') || '') : '',
+                    timeText: timeEl ? (timeEl.innerText || '').trim() : '',
+                    cardText: (card.innerText || '').trim()
+                });
+            }
+            if (items.length > 0) return items;
+        }
+
+        // 2. 備援：從主內容區擷取 /story/ 文章連結
+        const anchors = Array.from(mainContainer.querySelectorAll('a[href*="/story/"]'));
+        for (const a of anchors) {
+            if (a.closest('aside, .sidebar, [class*="hot"], [class*="rank"], [class*="recommend"]')) continue;
+
+            const fullUrl = normalizeUrl(a.getAttribute('href'));
+            if (!isUdnUrl(fullUrl)) continue;
+
+            const articleId = extractArticleId(fullUrl);
+            if (seenIds.has(articleId)) continue;
+
+            const title = (a.innerText || '').trim();
+            if (!title || title.length < 4) continue;
+            seenIds.add(articleId);
+
+            const card = a.closest('.story-list__news, li, article, div') || a.parentElement;
+            const timeEl = card ? card.querySelector('time, .story-list__time, .date') : null;
+            items.push({
+                id: articleId,
+                url: fullUrl,
+                title: title,
+                datetimeAttr: timeEl ? (timeEl.getAttribute('datetime') || '') : '',
+                timeText: timeEl ? (timeEl.innerText || '').trim() : '',
+                cardText: card ? (card.innerText || '').trim() : title
+            });
+        }
+        return items;
+    }""")
+
+
+def click_load_more_if_present(page) -> bool:
+    """若頁面上出現「看更多」或「載入更多」按鈕則點擊載入下一批結果"""
+    more_selectors = [
+        "button:has-text('看更多')",
+        "a:has-text('看更多')",
+        "button:has-text('載入更多')",
+        "a:has-text('載入更多')",
+        ".btn-more",
+    ]
+    for sel in more_selectors:
+        loc = page.locator(sel)
+        if loc.count() > 0:
+            try:
+                btn = loc.first
+                if btn.is_visible():
+                    btn.click(timeout=5000)
+                    return True
+            except Exception:
+                continue
+    return False
+
+
+def crawl_keyword_counts(page, context, keyword: str) -> Dict[int, int]:
+    """針對單一關鍵字爬取聯合新聞網站內搜尋，回傳 {月份(1~11): 筆數}"""
+    month_counts: Dict[int, int] = {m: 0 for m in TARGET_MONTHS}
+    seen_article_ids: Set[str] = set()
+    now = datetime.datetime.now()
+
+    encoded_kw = urllib.parse.quote(keyword)
+    start_url = f"https://udn.com/search/word/2/{encoded_kw}"
+
+    print(f"\n🔍 開始搜尋【{TARGET_SITE['name']}】關鍵字：「{keyword}」")
+    page.goto(start_url, wait_until="domcontentloaded", timeout=30000)
+    try:
+        page.wait_for_selector(".story-list__news, .search-list, .no-data", timeout=10000)
+    except Exception:
+        pass
+    time.sleep(random.uniform(2.5, 4.0))
+
+    scroll_round = 0
+    no_new_streak = 0
+    older_than_2026_streak = 0
+
+    while scroll_round < 120:
+        scroll_round += 1
+
+        cards = extract_udn_cards(page)
+        if not cards:
+            if scroll_round == 1:
+                print(f"   ⚠️ 未偵測到任何文章卡片（目前網址：{page.url}）")
+            break
+
+        if scroll_round == 1:
+            sample = cards[0]
+            sample_date = parse_udn_date(
+                sample["timeText"], sample["datetimeAttr"], sample["cardText"], now
+            )
+            print(f"   📌 首批共 {len(cards)} 筆，首筆抽樣：{sample_date} | {sample['title'][:28]}...")
+
+        new_items_in_round = 0
+        for item in cards:
+            aid = item["id"]
+            if aid in seen_article_ids:
+                continue
+            seen_article_ids.add(aid)
+            new_items_in_round += 1
+
+            pub_date = parse_udn_date(
+                item["timeText"], item["datetimeAttr"], item["cardText"], now
+            )
+            if pub_date is None:
+                pub_date = fetch_date_from_article_meta(context, item["url"])
+
+            if pub_date is None:
+                continue
+
+            if pub_date.year == TARGET_YEAR and pub_date.month in TARGET_MONTHS:
+                month_counts[pub_date.month] += 1
+                older_than_2026_streak = 0
+            elif pub_date < datetime.date(TARGET_YEAR, 1, 1):
+                older_than_2026_streak += 1
+            else:
+                # 2026 年 12 月之後的文章，略過不計並繼續往舊文章載入
+                older_than_2026_streak = 0
+
+        if new_items_in_round == 0:
+            no_new_streak += 1
+        else:
+            no_new_streak = 0
+
+        # 連續 3 次捲動無新增文章，或連續 10 篇早於 2026-01-01，停止載入
+        if no_new_streak >= 3 or older_than_2026_streak >= 10:
+            break
+
+        # 向下捲動並嘗試點擊「看更多」觸發下一批結果
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        time.sleep(1.0)
+        click_load_more_if_present(page)
+        time.sleep(random.uniform(2.0, 3.2))
+
+    summary = ", ".join(f"{m}月:{month_counts[m]}" for m in range(1, 12))
+    print(f"   ✅ 「{keyword}」統計完成（共檢視 {len(seen_article_ids)} 篇）-> {summary}")
+    return month_counts
+
+
+def save_rows(filepath: str, fieldnames: List[str], rows: List[dict]):
+    with open(filepath, mode="w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def find_chrome_executable() -> Optional[str]:
+    if sys.platform.startswith("win"):
+        candidates = [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                return path
+    elif sys.platform == "darwin":
+        mac_path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        if os.path.exists(mac_path):
+            return mac_path
+    return shutil.which("google-chrome") or shutil.which("chrome")
+
+
+def connect_or_launch_chrome(playwright):
+    """以原生方式啟動 Chrome 並透過 CDP 連線"""
+    cdp_url = f"http://127.0.0.1:{DEBUG_PORT}"
+    try:
+        browser = playwright.chromium.connect_over_cdp(cdp_url)
+        print("✅ 已連線至開啟中的 Chrome 視窗")
+        return browser, browser.contexts[0]
+    except Exception:
+        pass
+
+    chrome_path = find_chrome_executable()
+    if chrome_path:
+        abs_profile = os.path.abspath(PROFILE_DIR)
+        os.makedirs(abs_profile, exist_ok=True)
+        subprocess.Popen([
+            chrome_path,
+            f"--remote-debugging-port={DEBUG_PORT}",
+            f"--user-data-dir={abs_profile}",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ])
+        for _ in range(10):
+            time.sleep(1)
+            try:
+                browser = playwright.chromium.connect_over_cdp(cdp_url)
+                print("✅ 已啟動原生 Chrome 並建立連線")
+                return browser, browser.contexts[0]
+            except Exception:
+                continue
+
+    print("⚠️ 找不到原生 Chrome，改用預設方式啟動")
+    context = playwright.chromium.launch_persistent_context(
+        user_data_dir=PROFILE_DIR,
+        channel="chrome",
+        headless=False,
+        locale="zh-TW",
+    )
+    return None, context
+
+
+def main():
+    source_file = OUTPUT_CSV if os.path.exists(OUTPUT_CSV) else INPUT_CSV
+    with open(source_file, mode="r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        fieldnames = list(reader.fieldnames or [])
+        rows = list(reader)
+
+    target_keywords: List[str] = []
+    for r in rows:
+        if r.get("paper") == TARGET_SITE["name"]:
+            kw = r.get("keyword", "").strip()
+            if kw and kw not in target_keywords:
+                target_keywords.append(kw)
+
+    print(f"已載入 {source_file}，【{TARGET_SITE['name']}】共有 {len(target_keywords)} 個關鍵字：{target_keywords}")
+
+    with sync_playwright() as p:
+        browser, context = connect_or_launch_chrome(p)
+        page = context.pages[0] if context.pages else context.new_page()
+        page.bring_to_front()
+
+        for kw in target_keywords:
+            if SKIP_COMPLETED_KEYWORDS:
+                kw_rows = [
+                    r for r in rows
+                    if r.get("paper") == TARGET_SITE["name"] and r.get("keyword", "").strip() == kw
+                ]
+                if kw_rows and all(r.get("count", "").strip() != "" for r in kw_rows):
+                    print(f"⏭️ 關鍵字「{kw}」已有資料，自動跳過")
+                    continue
+
+            month_counts = crawl_keyword_counts(page, context, kw)
+
+            for r in rows:
+                if r.get("paper") == TARGET_SITE["name"] and r.get("keyword", "").strip() == kw:
+                    m_str = r.get("month", "").strip()
+                    if m_str.isdigit() and int(m_str) in month_counts:
+                        r["count"] = str(month_counts[int(m_str)])
+
+            save_rows(OUTPUT_CSV, fieldnames, rows)
+            time.sleep(random.uniform(3.0, 5.0))
+
+        if browser:
+            browser.close()
+        else:
+            context.close()
+
+    print(f"\n🎉 【{TARGET_SITE['name']}】全部完成，已儲存至 {OUTPUT_CSV}")
+
+
+if __name__ == "__main__":
+    main()

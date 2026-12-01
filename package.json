@@ -1,0 +1,26 @@
+{
+ "name": "aging-subsidy-dashboard",
+ "private": true,
+ "version": "1.0.0",
+ "type": "module",
+ "scripts": {
+  "dev": "vite",
+  "build": "vite build",
+  "preview": "vite preview",
+  "fetch:trends": "node scripts/fetch-trends.mjs",
+  "papers:template": "node scripts/papers-template.mjs",
+  "import:papers": "node scripts/import-papers.mjs",
+  "fetch:ptt": "node scripts/fetch-ptt.mjs"
+ },
+ "dependencies": {
+  "bootstrap": "^5.3.3",
+  "d3": "^7.9.0",
+  "vue": "^3.4.21"
+ },
+ "devDependencies": {
+  "@vitejs/plugin-vue": "^5.0.4",
+  "google-trends-api": "^4.9.2",
+  "playwright": "^1.65.1",
+  "vite": "^5.2.0"
+ }
+}

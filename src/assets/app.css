@@ -1,0 +1,10 @@
+svg{width:100%;height:auto;display:block}
+svg text{fill:var(--bs-body-color);font-size:14px}
+svg.svgRankChart text{font-size:16px}
+.axis path,.axis line{stroke:var(--bs-border-color)}
+.axis text{fill:var(--bs-secondary-color)}
+#tip{position:fixed;pointer-events:none;background:var(--bs-body-color);color:var(--bs-body-bg);padding:6px 9px;border-radius:8px;font-size:.78rem;opacity:0;transition:opacity .1s;z-index:2000;max-width:300px}
+.kpi b{font-size:1.7rem}
+.insight{border-left:4px solid var(--bs-warning)!important}
+
+.brush .selection{fill:var(--bs-primary);fill-opacity:.12;stroke:var(--bs-primary);stroke-dasharray:4 3}
