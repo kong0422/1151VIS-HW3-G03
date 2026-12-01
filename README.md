@@ -68,17 +68,6 @@
 
 ## 快速開始與專案結構
 
-需求：Node.js 18 以上。
-
-```bash
-npm install
-npm run dev       # 開發模式
-npm run build     # 打包至 dist/
-npm run preview   # 預覽打包結果
-```
-
-資料更新用的指令（詳見下一章）：
-
 ```bash
 npm run fetch:trends                              # Google Trends 搜尋熱度 → src/data/news.json
 npm run papers:template                           # 產生各報站內搜尋的填表範本 data/papers-template.csv
@@ -118,15 +107,6 @@ npm run fetch:ptt                                 # PTT 發文篇數 → src/dat
 
 ## 資料整理與製作過程
 
-### 整體流程
-
-```
-議題與關鍵字 (scripts/topics.mjs)
-   ├─ Google Trends ─ npm run fetch:trends ───────────────┐
-   ├─ 各報站內搜尋 ─ papers:template → Python 爬蟲 ─ import:papers ─┤→ src/data/news.json → 圖①、KPI
-   └─ PTT ─ npm run fetch:ptt ────────────────────────────┘
-縣市人口（內政部戶政司整理表）＋補助（新聞整理）→ src/data/counties.js → 圖②③、KPI
-```
 
 專案先用示意資料搭好圖表，再逐步換成真實資料；所有資料集中放在 `src/data`，換資料不需要改圖表程式。
 
@@ -166,8 +146,8 @@ npm run fetch:ptt                                 # PTT 發文篇數 → src/dat
 
 ### 聲量資料三：PTT
 
-- 腳本：`npm run fetch:ptt`，抓取 PTT 官方網站（www.ptt.cc）各看板的站內搜尋（pttweb.cc 的搜尋由前端 JS 產生且不能依日期篩選，故不採用），以文章網址中的時間戳判定發文月份（台灣時區）。
-- 統計的看板在 `scripts/ptt.mjs`：Gossiping、HatePolitics、home-sale、tax，可自行增減；請求間隔預設 1.5 秒。
+- 腳本：`npm run fetch:ptt`，抓取 PTT 官方網站（www.ptt.cc）各看板的站內搜尋，以文章網址中的時間戳判定發文月份。
+- 統計的看板在 `scripts/ptt.mjs`：Gossiping、HatePolitics、home-sale、tax，可自行增減。
 - 計數為「標題含關鍵字的發文」（含 Re: 回文，不含推文與內文），議題內多個關鍵字合計，各看板明細存入 `detail`。
 
 ### 縣市人口與補助
@@ -187,14 +167,6 @@ npm run fetch:ptt                                 # PTT 發文篇數 → src/dat
 | 7 月 | 高雄敬老卡改為每月 600 點，並可折抵門診掛號費 | NOWnews |
 | 8 月 | 參選人加碼敬老卡與健保政見（宜蘭林國漳、台中何欣純） | 自由時報、聯合新聞網 |
 | 11 月 | 11/28 投票日 | 本專案整理 |
-
-### 前端實作重點
-
-- Vue 3 `<script setup>` 負責狀態與版面，D3 負責繪圖；Bootstrap 提供版面、卡片、按鈕、下拉選單與深淺色主題變數。
-- 「選取縣市」與「資料來源」兩個狀態放在 `App.vue`，讓圖①與 KPI、圖②與圖③彈窗彼此連動。
-- 選取縣市變動時，圖②與圖③只更新高亮（外框、透明度、標籤顯示），不重繪整張圖，避免動畫重播。
-- 圖①的 Tooltip 以月份感應區觸發，事件標籤另有獨立感應區，兩者互不干擾。
-- 框選使用 `d3.brush`，框選層放在圓點下方，圓點的點擊與 Tooltip 不受影響。
 
 ---
 
