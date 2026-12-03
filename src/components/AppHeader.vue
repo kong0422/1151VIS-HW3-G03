@@ -8,7 +8,6 @@
       <nav class="nav small">
         <a class="nav-link" href="#news">新聞量</a>
         <a class="nav-link" href="#structure">人口結構</a>
-        <a class="nav-link" href="#refs">參考資料</a>
       </nav>
     </div>
   </header>
