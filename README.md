@@ -58,57 +58,12 @@
 - **縣市明細**：點擊圓點，圖表右側（窄螢幕時在下方）顯示縣市明細卡片（類別、65+ 占比、0–14 歲占比、老化指數、每位長者年補助、估算年補助總額），有特殊情況的縣市另顯示備註。
 - **框選（brushing）**：在圖表空白處拖曳可框選縣市，框外圓點變淡，並彈出視窗顯示**只含框選縣市的排行圖（③）**；排行圖可切換老年人口比、幼年人口比、老化指數、每位長者年補助、估算年補助總額等指標。關閉彈窗後框選保留，圖上方會出現「查看框選縣市排行」與「清除框選」按鈕；Esc 可關閉彈窗。
 - **Tooltip**：縣市名稱前有與圓點同色的標示並註明類別，另顯示人口、占比與每位長者年補助。
-- 點圓點時只更新高亮，不會重繪圖表。
-
-### 備註
-
-`App.vue` 中「各縣市排行（RankChart）」獨立區塊與「解讀與攻防觀察（InsightPanel）」目前以註解停用，程式碼保留；RankChart 仍作為框選彈窗的內容使用。
-
----
-
-## 快速開始與專案結構
-
-```bash
-npm run fetch:trends                              # Google Trends 搜尋熱度 → src/data/news.json
-npm run papers:template                           # 產生各報站內搜尋的填表範本 data/papers-template.csv
-npm run import:papers -- data/papers-output.csv   # 把各報站內搜尋結果匯入 news.json
-npm run fetch:ptt                                 # PTT 發文篇數 → src/data/news.json
-```
-
-```
-.
-├─ index.html、package.json、vite.config.js、.env.*
-├─ data/                       各報站內搜尋的原始資料與爬蟲
-│  ├─ papers-template.csv      填表範本（由 npm run papers:template 產生）
-│  ├─ papers-output.csv        爬蟲填入 count 後的結果（528 列）
-│  └─ scrape_ltn / udn / chinatimes / cna / storm / ettoday .py   各報爬蟲（Python + Playwright）
-├─ scripts/                    資料處理腳本（Node）
-│  ├─ topics.mjs               議題與關鍵字、年份與月份範圍（各腳本共用）
-│  ├─ fetch-trends.mjs         Google Trends 抓取
-│  ├─ papers.mjs               新聞網清單與範本查詢連結
-│  ├─ papers-template.mjs      產生 papers-template.csv
-│  ├─ import-papers.mjs        匯入各報站內搜尋結果
-│  ├─ fetch-ptt.mjs、ptt.mjs   PTT 抓取與看板設定
-└─ src/
-   ├─ main.js                  進入點：載入 Bootstrap、依系統設定切換深淺色
-   ├─ App.vue                  版面：header／main／footer，並持有「選取縣市」「資料來源」兩個共用狀態
-   ├─ assets/app.css、utils/tooltip.js
-   ├─ data/                    前端使用的所有資料
-   │  ├─ counties.js           縣市人口結構與補助（並計算衍生欄位）
-   │  ├─ news.json             三種聲量來源的月資料（由腳本寫入）
-   │  ├─ news.js               讀取 news.json、定義議題／來源設定與關鍵事件
-   │  ├─ metrics.js            排行指標與顏色對照
-   │  └─ references.js         參考資料清單（顯示於頁尾）
-   └─ components/              AppHeader、AppFooter、KpiCards、NewsTrendChart（①）、
-                               ScatterChart（②）、RankChart（③）、InsightPanel、ChartLegend
-```
 
 ---
 
 ## 資料整理與製作過程
 
-
-專案先用示意資料搭好圖表，再逐步換成真實資料；所有資料集中放在 `src/data`，換資料不需要改圖表程式。
+專案先用示意資料搭好圖表，再逐步換成真實資料；所有資料集中放在 `src/data`，換資料不需要改圖表程式，`src/data`則可透過 爬蟲 程式抓取，只需設定好關鍵字。
 
 ### 議題與關鍵字
 
@@ -120,8 +75,6 @@ npm run fetch:ptt                                 # PTT 發文篇數 → src/dat
 | 敬老卡 | 敬老卡 |
 | 健保補助 | 健保補助 |
 
-「住育補」一詞在 Google Trends 查無資料（全年為 0），因此改以政策內容相關的六個詞來代表。時間範圍為 2026 年 1–11 月。
-
 ### 聲量資料一：Google Trends
 
 - 腳本：`npm run fetch:trends`（使用非官方套件 `google-trends-api`，地區為台灣）。
@@ -131,24 +84,35 @@ npm run fetch:ptt                                 # PTT 發文篇數 → src/dat
 - 各關鍵字的月數值一併存入 `detail`，供 Tooltip 逐行顯示。
 - 被 Google 限流（429）時腳本會等待重試；全年皆為 0 的議題會印出警告。
 
+```bash
+npm run fetch:trends                              # Google Trends 搜尋熱度 → src/data/news.json
+```
+
 ### 聲量資料二：各報站內搜尋
 
 涵蓋六家：自由時報、聯合新聞網、中國時報、中央社、風傳媒、ETtoday。
 
 1. `npm run papers:template` 依 `scripts/papers.mjs` 的新聞網清單與 `topics.mjs` 的關鍵字，產生 `data/papers-template.csv`（6 家 × 8 詞 × 11 個月 = 528 列，`count` 欄為空）。
-2. 在 `data/` 目錄下執行各報的 Python 爬蟲（`python scrape_ltn.py` 等，需安裝 Python 版 Playwright），各腳本使用相對路徑讀寫 `papers-template.csv` 與 `papers-output.csv`。爬蟲做法：
-   - 自由時報、聯合新聞網、中國時報、中央社的腳本會開啟（或以 Chrome DevTools 連線 port 9222 接上）一個 Chrome，並保存瀏覽器設定檔（`./chrome_profile`），以便手動通過驗證；中國時報另有偵測 Cloudflare 安全驗證畫面的邏輯。風傳媒與 ETtoday 的腳本則直接用 Playwright 開啟頁面。各報腳本的整體結構相近，網址與日期解析規則依各站調整。
-   - 進入各報自己的站內搜尋頁（例如自由時報 `search.ltn.com.tw/list?keyword=…`、聯合新聞網 `udn.com/search/word/2/…`、中央社 `cna.com.tw/search/hysearchws.aspx?q=…`、ETtoday `news_search/doSearch.php?keywords=…`、風傳媒與中國時報的 `/search/…`），依搜尋結果逐頁翻頁。
-   - 解析每則結果的**發布日期**（優先取卡片上的日期標籤，其次網址中的日期或文章頁 meta），以文章編號去重，依發布月份累計 1–11 月的篇數；連續出現多筆早於 2026 年的結果就停止翻頁。
-   - 已有完整資料的關鍵字會自動跳過，且保留範本中已有數字的儲存格，因此可中斷後續跑。
-   - 結果寫入 `papers-output.csv`。
-3. `npm run import:papers -- data/papers-output.csv` 讀取 `paper、topic、keyword、month、count` 欄，各報該議題的月數值為各關鍵字篇數**合計**，各報再加總成議題總量，連同分報明細寫入 `news.json`；可分批匯入，會與既有資料合併。
+2. 在 `data/` 目錄下執行各報的 Python 爬蟲，結果寫入 `papers-output.csv`。
+
+```bash
+python scrape_chinatimes.py                       # 中國時報 發文篇數  → data/papers-output.csv
+python scrape_cna.py                              # 中央社 發文篇數  → data/papers-output.csv
+python scrape_ettoday.py                          # ETtoday 發文篇數  → data/papers-output.csv
+python scrape_ltn.py                              # 自由時報 發文篇數  → data/papers-output.csv
+python scrape_storm.py                            # 風傳媒 發文篇數  → data/papers-output.csv
+python scrape_udn.py                              # 聯合新聞網 發文篇數  → data/papers-output.csv
+```
 
 ### 聲量資料三：PTT
 
 - 腳本：`npm run fetch:ptt`，抓取 PTT 官方網站（www.ptt.cc）各看板的站內搜尋，以文章網址中的時間戳判定發文月份。
 - 統計的看板在 `scripts/ptt.mjs`：Gossiping、HatePolitics、home-sale、tax，可自行增減。
 - 計數為「標題含關鍵字的發文」（含 Re: 回文，不含推文與內文），議題內多個關鍵字合計，各看板明細存入 `detail`。
+
+```bash
+npm run fetch:ptt                                 # PTT 發文篇數 → src/data/news.json
+```
 
 ### 縣市人口與補助
 
