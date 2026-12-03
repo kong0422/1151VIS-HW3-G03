@@ -1,6 +1,6 @@
 # 少子高齡化與民生補助視覺化分析
 
-小組編號：G03
+小組編號：G03  
 小組成員：415085085吳偉臣 / 415085097黃宏霖 / 413085108張亦筠   
 GitHub 專案：[https://github.com/kong0422/1151VIS-HW3-G03](https://github.com/kong0422/1151VIS-HW3-G03)   
 線上展示：[https://kong0422.github.io/1151VIS-HW3-G03/](https://kong0422.github.io/1151VIS-HW3-G03/)   
