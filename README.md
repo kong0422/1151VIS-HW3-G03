@@ -11,6 +11,8 @@ GitHub 專案：[https://github.com/kong0422/1151VIS-HW3-G03](https://github.com
 2. **各縣市補助金額**：六都敬老卡點數與縣市長者健保費全額補助
 3. **各縣市人口結構**：65 歲以上與 0–14 歲人口占比、總人口
 
+![圖片展示](https://kong0422.github.io/1151VIS-HW3-G03/demo.jpg)
+
 ## 目錄
 
 - [功能](#功能)
