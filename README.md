@@ -2,7 +2,8 @@
 
 小組編號：G03  
 小組成員：415085085吳偉臣 / 415085097黃宏霖 / 413085108張亦筠   
-GitHub 專案：[https://github.com/kong0422/1151VIS-HW3-G03](https://github.com/kong0422/1151VIS-HW3-G03)   
+GitHub 專案：[https://github.com/kong0422/1151VIS-HW3-G03](https://github.com/kong0422/1151VIS-HW3-G03) 
+YouTube 影片：[https://youtu.be/bDVYgbCdQ2Q](https://youtu.be/bDVYgbCdQ2Q)
 線上展示：[https://kong0422.github.io/1151VIS-HW3-G03/](https://kong0422.github.io/1151VIS-HW3-G03/)   
 
 議題為「住＋育＋補」政策、敬老卡與健保補助的攻防（2026 九合一選舉），從三個可量化面向切入：
