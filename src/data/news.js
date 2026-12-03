@@ -8,7 +8,7 @@ export const topics = [
 // 資料來源（news.json 由 npm run fetch:trends / import:papers 更新；series 為 null 表示尚無資料）
 const S = data.sources
 export const sources = [
-  { id: 'trends', label: 'Google Trends 搜尋熱度', short: 'Google Trends', unit: '搜尋熱度指數（多關鍵字議題為各詞平均）', suffix: '', sumable: false, detailLines: true,
+  { id: 'trends', label: 'Google Trends 搜尋熱度', short: 'Google Trends', unit: '搜尋熱度指數', suffix: '', sumable: false, detailLines: true,
     hint: '執行 npm run fetch:trends 取得 2026 年 1–11 月搜尋熱度。', ...S.trends },
   { id: 'papers', label: '各報站內搜尋', short: '各報站內搜尋', unit: '每月篇數', suffix: ' 篇', sumable: true,
     hint: '執行 npm run papers:template 產生填表範本，查完各報站內搜尋填入篇數後，執行 npm run import:papers -- data/papers-template.csv。', ...S.papers },

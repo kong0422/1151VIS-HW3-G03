@@ -75,7 +75,7 @@ onMounted(draw); watch(srcId, draw); watch(show, draw)
       </div>
     </div>
     <div v-if="!src.series" class="alert alert-info small">此資料來源尚未匯入資料。{{ src.hint }}</div>
-    <div v-else-if="src.id === 'sample'" class="alert alert-warning py-1 px-2 small">⚠️ 這是示意資料，並非實際統計；請改用其他資料來源。</div>
+    <div v-else-if="src.id === 'sample'" class="alert alert-warning py-1 px-2 small">⚠️  示意資料，並非實際統計。</div>
     <div v-show="src.series">
       <ChartLegend :items="legend" @toggle="k => (show[k] = !show[k])" />
       <svg ref="el" viewBox="0 0 960 330"></svg>
